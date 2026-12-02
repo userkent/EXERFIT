@@ -178,16 +178,34 @@ function bindPanelNavigation() {
 function toggleFloatingPanel(panelId, buttonId) {
   const panel = document.getElementById(panelId);
   const button = document.getElementById(buttonId);
+
   if (!panel || !button) return;
+
   const isCollapsed = panel.classList.toggle("is-collapsed");
+
+  // Remove the fixed height applied by the dragging system.
+  // This allows the collapsed card to shrink to its header.
+  if (isCollapsed) {
+    panel.style.removeProperty("height");
+  }
+
   button.setAttribute("aria-expanded", String(!isCollapsed));
+
   button.setAttribute(
     "aria-label",
-    isCollapsed ? "Expand panel" : "Collapse panel",
+    isCollapsed ? "Expand panel" : "Collapse panel"
   );
-  button.title = isCollapsed ? "Show panel contents" : "Hide panel contents";
-  button.innerHTML = `<i data-lucide="${isCollapsed ? "chevron-up" : "chevron-down"}"></i>`;
+
+  button.title = isCollapsed
+    ? "Show panel contents"
+    : "Hide panel contents";
+
+  button.innerHTML = `
+    <i data-lucide="${isCollapsed ? "chevron-up" : "chevron-down"}"></i>
+  `;
+
   refreshIcons(button);
+
   window.setTimeout(() => getMap()?.invalidateSize(), 120);
 }
 
