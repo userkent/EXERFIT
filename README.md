@@ -43,7 +43,8 @@ vercel: https://exerfitkj.vercel.app/
 - `pages/signup.html` — Sign-up page.
 - `pages/dashboard.html` — Main application dashboard.
 - `css/` — Stylesheets for the landing page, dashboard, authentication screens, responsive layout, and themes.
-- `JS/` — JavaScript modules for authentication, maps, GPS tracking, routing, activities, workouts, history, weather, storage, and UI.
+- `JS/` — JavaScript modules for authentication, maps, GPS tracking, routing, activities, workouts, history, weather, alarm audio, storage, and UI.
+- `JS/alarm-audio.js` — imports, validates, stores, previews, and plays the personal workout alarm using IndexedDB.
 - `assets/images/` — Local PNG images used by the website.
 - `assets/icons/` — Local PNG icon assets.
 - `assets/logo/exerfit-logo-dark.png` — Dark-green logo used in light mode.
@@ -138,11 +139,19 @@ The dashboard map and panels include dedicated tablet and mobile layouts. Contro
 ## Mobile GPS and workout reminders
 
 - Live location, GPS recording, and live navigation require a secure browser context. Use an HTTPS URL when opening ExerFit on a phone or tablet. A LAN address such as `http://192.168.x.x:3000` is not a secure context in common mobile browsers, so location access may be unavailable. The user must also grant the browser's location permission.
-- Workout reminders are checked while the ExerFit dashboard page is open. The app plays a short in-page alarm and can show a browser notification when notification permission is granted. Browser autoplay rules mean the user should test the alarm once or interact with the page to enable audio. A browser tab cannot guarantee an alarm after the page is closed or suspended by the operating system; use a native device alarm for critical reminders.
+- Live recording treats GPS timeout and temporarily unavailable-position events as recoverable: it keeps the recording session and watcher active, and waits for another location fix. A browser permission denial pauses recording until the user restores location permission and presses Resume. Low-accuracy fixes can update the self-location marker and its accuracy halo, but they are not added to the recorded route or distance. Small GPS movements and implausible speed jumps are filtered to limit GPS jitter.
+- Workout reminders are checked while the ExerFit dashboard page is open. Users can import one personal alarm sound (up to 15 MB) in the Workout Planner, preview it, test it, replace it, or remove it. The audio blob is stored in IndexedDB for the signed-in account in that browser; it does not sync to other devices. MP3, WAV, OGG, M4A, AAC, FLAC, and other browser-supported audio formats can be used, depending on browser codec support. When no custom file is selected or it cannot play, the built-in Web Audio tone remains the fallback.
+- Browser autoplay rules mean the user should test the alarm once or interact with the page to enable audio. A browser tab cannot guarantee an alarm after the page is closed or suspended by the operating system; use a native device alarm for critical reminders.
 - The public OpenStreetMap search and FOSSGIS routing endpoints are demonstration services. They need an internet connection and may occasionally be unavailable; keep their attribution and use limits in place.
+
+## Recorded GPS routes in Saved Routes
+
+- When a completed GPS activity is saved, ExerFit writes the activity to **History** and a separate, compact route record to **Saved Routes** in the same browser-storage write. The Saved Routes entry contains the route's coordinates, distance, duration, activity type, start/finish points, and a link to its source activity ID.
+- Recorded routes are labelled **Recorded** and provide **View track**, **Rename**, and **Delete** actions. They are not treated as planned destination routes and are not offered in the Activity panel's planned-route navigation picker. Planned routes retain their existing View and Navigate actions.
+- Deleting a recorded route from Saved Routes does not delete the completed activity from History. Deleting the History activity does not automatically delete the separate saved route record.
 ## Transparent GPS route PNG export
 
-Completed outdoor GPS activities can be exported as a transparent PNG overlay. After confirming **Save & create route PNG** at the end of a GPS recording, ExerFit opens `pages/route-export.html` for that saved activity. The History panel also provides a **Route PNG** link for each saved GPS activity, so an image can be regenerated later.
+Completed outdoor GPS activities can be exported as a transparent PNG overlay. After confirming **Save to History & Routes** at the end of a GPS recording, ExerFit saves the activity and its separate route-library entry, then opens `pages/route-export.html` for that saved activity. The History panel also provides a **Route PNG** link for each saved GPS activity, so an image can be regenerated later.
 
 The export feature is intentionally separated into dedicated files:
 

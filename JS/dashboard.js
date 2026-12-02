@@ -492,7 +492,9 @@ function bindDestinationSearch() {
     const recent = Array.isArray(data.preferences?.recentDestinationSearches)
       ? data.preferences.recentDestinationSearches
       : [];
-    const savedRoutes = Array.isArray(data.routes) ? data.routes : [];
+    const savedRoutes = Array.isArray(data.routes)
+      ? data.routes.filter((route) => route.routeType !== "recorded")
+      : [];
     const recentPlaces = [];
     const savedPlaces = [];
 
@@ -932,6 +934,7 @@ function bindRouteActions() {
           data.routes.unshift({
             ...currentRoute,
             id: createId("route"),
+            routeType: "planned",
             name,
             createdAt: new Date().toISOString(),
           });

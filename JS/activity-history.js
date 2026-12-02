@@ -89,7 +89,7 @@ export function mountHistoryPanel(container) {
       openModal({
         title: "Delete activity record?",
         content:
-          "<p>This removes the activity and its GPS track from your history. Saved route plans are not affected.</p>",
+          "<p>This removes the activity and its GPS track from History. Its separate recorded-route copy in Saved Routes will remain available.</p>",
         confirmText: "Delete activity",
         confirmVariant: "button-danger",
         onConfirm: (close) => {

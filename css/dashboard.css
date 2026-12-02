@@ -2321,3 +2321,72 @@ body.modal-open {
 .exerfit-navigation-position-icon { background: transparent !important; border: 0 !important; }
 .exerfit-navigation-position-dot { display: block; width: 22px; height: 22px; border: 3px solid white; border-radius: 50%; background: #2878f0; box-shadow: 0 0 0 3px rgba(40,120,240,.28), 0 2px 8px rgba(0,0,0,.35); position: relative; }
 .exerfit-navigation-position-dot span { display: block; position: absolute; width: 7px; height: 7px; border-radius: 50%; background: white; top: 4px; left: 4px; }
+
+/* Personal alarm sound picker for the workout reminder panel. */
+.workout-custom-alarm {
+  margin: 12px 0 10px;
+  padding: 12px;
+  border: 1px solid var(--line, #dce8df);
+  border-radius: 12px;
+  background: var(--green-50, #f7faf7);
+}
+.workout-custom-alarm-heading {
+  display: grid;
+  gap: 4px;
+  margin-bottom: 10px;
+}
+.workout-custom-alarm-heading strong {
+  color: var(--ink, #234333);
+  font-size: 12px;
+  font-weight: 750;
+}
+.workout-custom-alarm-heading small,
+.workout-alarm-hint {
+  color: var(--muted, #78857c);
+  font-size: 10px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.workout-alarm-import {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+.workout-alarm-file-input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+#workout-alarm-file:focus-visible + .workout-alarm-import {
+  outline: 3px solid rgba(48, 139, 105, 0.3);
+  outline-offset: 2px;
+}
+.workout-alarm-preview {
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  height: 38px;
+  margin-top: 10px;
+}
+.workout-alarm-preview[hidden] {
+  display: none;
+}
+.workout-alarm-hint {
+  display: block;
+  margin-top: 8px;
+}
+@media (max-width: 600px) {
+  .workout-custom-alarm {
+    padding: 10px;
+  }
+  .workout-custom-alarm .workout-reminder-actions > * {
+    flex: 1 1 130px;
+  }
+}

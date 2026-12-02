@@ -6,6 +6,13 @@
 ========================================================= */
 import { getUserData, saveUserData, createId } from "./storage.js";
 import { openModal, showToast, escapeHTML, refreshIcons } from "./ui.js";
+import {
+  getStoredAlarm,
+  saveStoredAlarm,
+  removeStoredAlarm,
+  playStoredAlarm,
+  stopStoredAlarm,
+} from "./alarm-audio.js";
 
 let editingWorkoutId = null;
 let reminderTimer = null;
@@ -40,9 +47,17 @@ function unlockReminderAudio() {
   }
 }
 
-function playWorkoutAlarm() {
+async function playWorkoutAlarm() {
+  // A selected personal sound takes priority. If it is missing or cannot play,
+  // fall back to the original Web Audio three-tone alarm.
+  try {
+    if (await playStoredAlarm()) return "custom";
+  } catch (error) {
+    console.warn("Custom workout alarm could not play; using the default tone.", error);
+  }
+
   const context = unlockReminderAudio();
-  if (!context) return;
+  if (!context) return "unavailable";
   const scheduleBeeps = () => {
     if (context.state !== "running") return;
     const startAt = context.currentTime + 0.05;
@@ -60,14 +75,65 @@ function playWorkoutAlarm() {
       oscillator.stop(startAt + offset + 0.26);
     });
   };
-  if (context.state === "suspended") context.resume().then(scheduleBeeps).catch(() => {});
-  else scheduleBeeps();
+  if (context.state === "suspended") {
+    try {
+      await context.resume();
+      scheduleBeeps();
+    } catch (error) {
+      console.warn("Default workout alarm could not resume audio.", error);
+      return "unavailable";
+    }
+  } else {
+    scheduleBeeps();
+  }
+  return "default";
+}
+
+let alarmPreviewObjectUrl = null;
+
+async function refreshAlarmSoundControls(container) {
+  const status = container.querySelector("#workout-alarm-status");
+  const preview = container.querySelector("#workout-alarm-preview");
+  const removeButton = container.querySelector("#workout-alarm-remove");
+  const testButton = container.querySelector("#workout-test-alarm");
+  if (!status || !preview || !removeButton) return;
+
+  if (alarmPreviewObjectUrl) {
+    URL.revokeObjectURL(alarmPreviewObjectUrl);
+    alarmPreviewObjectUrl = null;
+  }
+  preview.pause();
+  preview.removeAttribute("src");
+  preview.hidden = true;
+  removeButton.hidden = true;
+
+  try {
+    const stored = await getStoredAlarm();
+    if (!container.isConnected) return;
+    if (!stored) {
+      status.textContent = "Using ExerFit's built-in alarm sound.";
+      if (testButton) testButton.disabled = false;
+      return;
+    }
+    alarmPreviewObjectUrl = URL.createObjectURL(stored.blob);
+    preview.src = alarmPreviewObjectUrl;
+    preview.hidden = false;
+    removeButton.hidden = false;
+    status.textContent = `Personal alarm selected: ${stored.name} · ${(stored.size / (1024 * 1024)).toFixed(2)} MB`;
+    if (testButton) testButton.disabled = false;
+  } catch (error) {
+    console.warn("Could not load the saved workout alarm.", error);
+    if (container.isConnected) {
+      status.textContent = "Custom alarm storage is unavailable in this browser. The built-in sound remains available.";
+      if (testButton) testButton.disabled = false;
+    }
+  }
 }
 
 function notifyWorkoutReminder(workout) {
   const title = `Time for ${workout.name}`;
   const body = `Your ${workout.category || "workout"} reminder is due now.`;
-  playWorkoutAlarm();
+  void playWorkoutAlarm();
   showToast(`${title}. ${body}`, "success", 9000);
   if ("Notification" in window && Notification.permission === "granted") {
     try { new Notification(title, { body, tag: `exerfit-${workout.id}` }); }
@@ -96,6 +162,11 @@ function checkWorkoutReminders() {
 function startReminderMonitor() {
   if (reminderTimer) return;
   reminderTimer = window.setInterval(checkWorkoutReminders, 15000);
+  // Load a saved custom sound while the page is active so later reminder
+  // playback does not need to fetch its audio blob at the moment it is due.
+  void getStoredAlarm().catch((error) => {
+    console.warn("Custom workout alarm preload was skipped.", error);
+  });
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "visible") checkWorkoutReminders();
   });
@@ -150,13 +221,31 @@ export function mountWorkoutPanel(container) {
       <div class="panel-section-title"><span>Exercises</span><small>Sets, reps, rest</small></div><div id="exercise-list">${exerciseRow()}</div>
       <button class="button button-secondary" id="add-exercise" type="button" style="width:100%;margin:3px 0 10px"><i data-lucide="plus"></i> Add exercise</button>
       <div class="form-field"><label for="workout-notes">Workout notes</label><textarea id="workout-notes" placeholder="Optional notes for this routine"></textarea></div>
-      <div class="workout-reminder-box"><div class="form-field"><label for="workout-reminder">Reminder date and time (optional)</label><input id="workout-reminder" type="datetime-local"></div><p>ExerFit can play a sound and show an alert while this page is open. Keep the app open for the reminder to run.</p><div class="form-inline workout-reminder-actions"><button class="button button-secondary" id="workout-test-alarm" type="button"><i data-lucide="volume-2"></i> Test alarm</button><button class="button button-secondary" id="workout-enable-notifications" type="button"><i data-lucide="bell"></i> Enable browser alerts</button></div></div>
+      <div class="workout-reminder-box">
+        <div class="form-field"><label for="workout-reminder">Reminder date and time (optional)</label><input id="workout-reminder" type="datetime-local"></div>
+        <p>ExerFit can play a sound and show an alert while this page is open. Keep the app open for the reminder to run.</p>
+        <section class="workout-custom-alarm" aria-label="Personal workout alarm sound">
+          <div class="workout-custom-alarm-heading"><strong>Personal alarm sound</strong><small id="workout-alarm-status" aria-live="polite">Loading saved alarm…</small></div>
+          <div class="form-inline workout-reminder-actions">
+            <input id="workout-alarm-file" class="workout-alarm-file-input" type="file" accept="audio/*,.mp3,.wav,.ogg,.oga,.m4a,.aac,.flac,.aiff,.aif" aria-label="Choose a custom alarm audio file">
+            <label class="button button-secondary workout-alarm-import" for="workout-alarm-file"><i data-lucide="file-audio"></i> Import sound</label>
+            <button class="button button-secondary" id="workout-alarm-remove" type="button" hidden><i data-lucide="trash-2"></i> Use default</button>
+          </div>
+          <audio id="workout-alarm-preview" class="workout-alarm-preview" controls preload="none" aria-label="Preview custom workout alarm sound" hidden>Your browser does not support audio preview.</audio>
+          <small class="workout-alarm-hint">MP3, WAV, OGG, M4A and other browser-supported audio · Up to 15 MB. The sound is saved in this browser for your signed-in account.</small>
+        </section>
+        <div class="form-inline workout-reminder-actions">
+          <button class="button button-secondary" id="workout-test-alarm" type="button" disabled><i data-lucide="volume-2"></i> Test alarm</button>
+          <button class="button button-secondary" id="workout-enable-notifications" type="button"><i data-lucide="bell"></i> Enable browser alerts</button>
+        </div>
+      </div>
       <div class="form-inline"><button class="button button-primary" type="submit"><i data-lucide="save"></i> Save workout</button><button class="button button-secondary" id="cancel-workout-edit" type="button" ${editingWorkoutId ? "" : "hidden"}>Cancel edit</button></div>
     </form>
     <section><div class="panel-section-title"><span>Saved workouts</span><small>${workouts.length} plans</small></div><div class="panel-list">${list}</div></section>`;
   container.dataset.panel = "workouts";
   startReminderMonitor();
   refreshIcons(container);
+  void refreshAlarmSoundControls(container);
   // Restore the edit form if the user switches to another panel and comes back.
   if (editingWorkoutId) {
     const editing = workouts.find((item) => item.id === editingWorkoutId);
@@ -178,10 +267,42 @@ export function mountWorkoutPanel(container) {
     } else editingWorkoutId = null;
   }
   const form = container.querySelector("#workout-form");
-  container.querySelector("#workout-test-alarm")?.addEventListener("click", () => {
+  container.querySelector("#workout-test-alarm")?.addEventListener("click", async () => {
     unlockReminderAudio();
-    playWorkoutAlarm();
-    showToast("Workout alarm sound test.", "info", 2500);
+    const soundType = await playWorkoutAlarm();
+    showToast(
+      soundType === "custom"
+        ? "Testing your personal alarm sound."
+        : soundType === "default"
+          ? "Testing the built-in alarm sound."
+          : "Audio playback is unavailable in this browser.",
+      soundType === "unavailable" ? "warning" : "info",
+      3500,
+    );
+  });
+  container.querySelector("#workout-alarm-file")?.addEventListener("change", async (event) => {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    try {
+      stopStoredAlarm();
+      const saved = await saveStoredAlarm(file);
+      await refreshAlarmSoundControls(container);
+      showToast(`Personal alarm saved: ${saved.name}`, "success", 4000);
+    } catch (error) {
+      showToast(error.message || "The alarm sound could not be saved.", "error", 5500);
+    } finally {
+      event.target.value = "";
+    }
+  });
+  container.querySelector("#workout-alarm-remove")?.addEventListener("click", async () => {
+    try {
+      await removeStoredAlarm();
+      stopStoredAlarm();
+      await refreshAlarmSoundControls(container);
+      showToast("Personal alarm removed. ExerFit's built-in sound will be used.", "success", 4000);
+    } catch (error) {
+      showToast(error.message || "The personal alarm could not be removed.", "error", 5000);
+    }
   });
   const notificationButton = container.querySelector("#workout-enable-notifications");
   if (notificationButton) {

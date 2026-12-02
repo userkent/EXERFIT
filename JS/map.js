@@ -18,6 +18,8 @@ let map;
 let baseLayer;
 let hybridLabelLayer;
 let userMarker;
+let userLocationIcon;
+let userAccuracyCircle;
 let navigationPositionMarker;
 let destinationMarker;
 let plannedLine;
@@ -156,17 +158,43 @@ export function setMapStatus(message) {
   if (status) status.querySelector("span:last-child").textContent = message;
 }
 export function locateOnMap(lat, lon, accuracy = 0) {
-  if (!map) return;
-  const latLng = [lat, lon];
-  // Use the real PNG marker asset instead of a CSS-drawn location shape.
-  // The PNG path is relative to JS/map.js and therefore works on GitHub Pages.
-  const userLocationIcon = L.icon({
-    iconUrl: "../assets/icons/map-pin.png",
-    iconSize: [32, 40],
-    iconAnchor: [16, 40],
-    popupAnchor: [0, -38],
-    className: "exerfit-gps-icon",
-  });
+  if (!map || !Number.isFinite(Number(lat)) || !Number.isFinite(Number(lon)))
+    return;
+  const latLng = [Number(lat), Number(lon)];
+  const safeAccuracy = Number.isFinite(Number(accuracy))
+    ? Math.max(0, Number(accuracy))
+    : 0;
+
+  // A soft accuracy halo shows the approximate uncertainty of the latest
+  // device position. It is separate from the actual recorded GPS track.
+  const haloRadius = Math.max(6, Math.min(safeAccuracy || 8, 250));
+  if (!userAccuracyCircle) {
+    userAccuracyCircle = L.circle(latLng, {
+      radius: haloRadius,
+      color: "#2f8b6b",
+      weight: 1,
+      opacity: 0.38,
+      fillColor: "#2f8b6b",
+      fillOpacity: 0.09,
+      interactive: false,
+    }).addTo(map);
+  } else {
+    userAccuracyCircle.setLatLng(latLng);
+    userAccuracyCircle.setRadius(haloRadius);
+  }
+  userAccuracyCircle.bringToBack();
+
+  // Keep the existing PNG marker asset while ensuring that it is updated for
+  // fresh GPS fixes even when a fix is not accurate enough for the track.
+  if (!userLocationIcon) {
+    userLocationIcon = L.icon({
+      iconUrl: "../assets/icons/map-pin.png",
+      iconSize: [32, 40],
+      iconAnchor: [16, 40],
+      popupAnchor: [0, -38],
+      className: "exerfit-gps-icon",
+    });
+  }
   if (!userMarker) {
     userMarker = L.marker(latLng, {
       icon: userLocationIcon,
@@ -176,13 +204,26 @@ export function locateOnMap(lat, lon, accuracy = 0) {
     userMarker.setIcon(userLocationIcon);
     userMarker.setLatLng(latLng);
   }
+  const accuracyLabel = safeAccuracy > 0 ? `±${Math.round(safeAccuracy)} m` : "not reported";
   userMarker.bindPopup(
-    `<strong>Your location</strong><br><small>GPS accuracy: ${Math.round(accuracy)} m</small>`,
+    `<strong>Your location</strong><br><small>GPS accuracy: ${accuracyLabel}</small>`,
   );
   return userMarker;
 }
 export function centerOn(lat, lon, zoom = 16) {
   if (map) map.setView([lat, lon], zoom, { animate: true });
+}
+
+// Follow the live user only when they move toward/outside the visible edge.
+// This avoids repeatedly resetting the user's chosen zoom or interrupting
+// every map animation on each accepted GPS point.
+export function followUserOnMap(lat, lon) {
+  if (!map || !Number.isFinite(lat) || !Number.isFinite(lon)) return;
+  if (map.getZoom() < 15) map.setZoom(16, { animate: false });
+  const innerBounds = map.getBounds().pad(-0.16);
+  if (!innerBounds.contains([lat, lon])) {
+    map.panTo([lat, lon], { animate: true, duration: 0.3 });
+  }
 }
 
 // Keep the live GPS marker and camera centered on the user during turn-by-turn navigation.

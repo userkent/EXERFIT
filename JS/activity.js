@@ -10,7 +10,7 @@ import { getUserData, saveUserData, createId } from "./storage.js";
 import {
   drawRecordedTrack,
   locateOnMap,
-  centerOn,
+  followUserOnMap,
   refreshDataLayers,
   clearRecordedTrack,
   clearPlannedRoute,
@@ -37,6 +37,7 @@ let selectedType = "walking";
 let followLocation = true;
 let displayTimer = null;
 let navigationListenerAttached = false;
+let gpsStatusMessage = "";
 
 const typeLabel = (value) =>
   ({
@@ -47,6 +48,70 @@ const typeLabel = (value) =>
   })[value] || "Walking";
 function metric(value) {
   return Number.isFinite(value) ? value : 0;
+}
+
+// Convert one completed Activity record into a compact Saved Routes record.
+// GPS timestamps and sensor details stay in History; the route library keeps
+// only the coordinates and summary values needed to view the traveled path.
+export function createRecordedRouteFromActivity(activity, routeName) {
+  const points = Array.isArray(activity?.points) ? activity.points : [];
+  if (points.length < 2)
+    throw new Error("A recorded route needs at least two valid GPS points.");
+  const routeCoordinates = points.map((point) => [
+    Number(point.lon),
+    Number(point.lat),
+  ]);
+  if (
+    routeCoordinates.some(
+      ([lon, lat]) =>
+        !Number.isFinite(lon) ||
+        !Number.isFinite(lat) ||
+        Math.abs(lon) > 180 ||
+        Math.abs(lat) > 90,
+    )
+  )
+    throw new Error("The recorded GPS coordinates are invalid.");
+
+  const firstPoint = points[0];
+  const lastPoint = points[points.length - 1];
+  return {
+    id: createId("route"),
+    routeType: "recorded",
+    sourceActivityId: activity.id,
+    name: String(routeName || "Recorded route").trim().slice(0, 60),
+    mode: activity.type || "walking",
+    distanceMeters: Number(activity.distanceMeters) || 0,
+    durationSeconds: Math.round((Number(activity.durationMs) || 0) / 1000),
+    geometrySegments: [routeCoordinates],
+    start: {
+      lat: Number(firstPoint.lat),
+      lon: Number(firstPoint.lon),
+      name: "Recorded start",
+    },
+    destination: {
+      lat: Number(lastPoint.lat),
+      lon: Number(lastPoint.lon),
+      name: "Recorded finish",
+    },
+    createdAt: activity.finishedAt || new Date().toISOString(),
+    startedAt: activity.startedAt || null,
+    finishedAt: activity.finishedAt || null,
+    pointCount: points.length,
+  };
+}
+
+export function saveCompletedActivityAndRoute(activity, routeName) {
+  const recordedRoute = createRecordedRouteFromActivity(activity, routeName);
+  const data = getUserData();
+  data.activities ||= [];
+  data.routes ||= [];
+  data.activities.unshift(activity);
+  data.routes.unshift(recordedRoute);
+  // One storage write keeps the History entry and Saved Routes copy together.
+  return {
+    saved: saveUserData(data),
+    route: recordedRoute,
+  };
 }
 
 export function getActivityPanelMarkup() {
@@ -104,7 +169,7 @@ function updateActivityMetrics(snapshot) {
       : "—";
   const note = document.getElementById("gps-note");
   if (note)
-    note.textContent = `${snapshot.points.length} accepted GPS point${snapshot.points.length === 1 ? "" : "s"} · GPS accuracy ${snapshot.accuracy ? `±${Math.round(snapshot.accuracy)} m` : "waiting"}.`;
+    note.textContent = gpsStatusMessage || `${snapshot.points.length} accepted GPS point${snapshot.points.length === 1 ? "" : "s"} · GPS accuracy ${snapshot.accuracy ? `±${Math.round(snapshot.accuracy)} m` : "waiting"}.`;
 }
 function setStatus(status) {
   const pill = document.getElementById("recording-status");
@@ -127,22 +192,57 @@ function setStatus(status) {
   if (finish) finish.disabled = status === "idle";
   if (type) type.disabled = status !== "idle";
 }
-function onTrackerUpdate(snapshot, meta) {
+function onTrackerUpdate(snapshot, meta = {}) {
   updateActivityMetrics(snapshot);
-  if (meta.accepted && meta.point) {
-    drawRecordedTrack(snapshot.points);
-    // Navigation owns the blue position marker while it is active. Otherwise,
-    // Activity shows the ordinary current-location marker and follows it.
-    if (!getActiveNavigation()) {
-      locateOnMap(meta.point.lat, meta.point.lon, meta.point.accuracy || 0);
-      if (followLocation) centerOn(meta.point.lat, meta.point.lon, 17);
-    }
-    if (getActiveNavigation() && isNavigationUsingExternalGPS())
+
+  // Keep the self-marker responsive to fresh device positions even when a
+  // point is excluded from the recorded line because its accuracy is weak or
+  // movement is below the track threshold. Large GPS jumps are intentionally
+  // excluded from both the line and the marker to prevent visual teleporting.
+  if (meta.point && meta.reason !== "gps-jump") {
+    const accuracy = Number.isFinite(meta.point.accuracy)
+      ? meta.point.accuracy
+      : 0;
+    if (getActiveNavigation() && isNavigationUsingExternalGPS()) {
+      // The shared Activity GPS source also updates Navigation's blue marker,
+      // including weak fixes; Navigation itself decides whether accuracy is
+      // good enough to evaluate off-route progress.
       updateNavigation(meta.point);
+    } else if (!getActiveNavigation()) {
+      locateOnMap(meta.point.lat, meta.point.lon, accuracy);
+      if (followLocation && accuracy <= 100)
+        followUserOnMap(meta.point.lat, meta.point.lon);
+    }
+  }
+
+  if (meta.accepted && meta.point) {
+    gpsStatusMessage = `${snapshot.points.length} accepted GPS points · GPS accuracy ${snapshot.accuracy ? `±${Math.round(snapshot.accuracy)} m` : "available"}.`;
+    updateActivityMetrics(snapshot);
+    drawRecordedTrack(snapshot.points);
   } else if (meta.reason === "accuracy") {
     const note = document.getElementById("gps-note");
-    if (note)
-      note.textContent = `GPS accuracy is currently too low (±${Math.round(snapshot.accuracy)} m). Waiting for a clearer fix.`;
+    gpsStatusMessage = `GPS accuracy is currently low (±${Math.round(snapshot.accuracy || meta.point?.accuracy || 0)} m). Your location marker is updated, but this fix was not added to the recorded route.`;
+    if (note) note.textContent = gpsStatusMessage;
+  } else if (meta.reason === "gps-temporary") {
+    gpsStatusMessage = "GPS signal temporarily unavailable. Recording is still active and waiting for the next location update.";
+    const note = document.getElementById("gps-note");
+    if (note) note.textContent = gpsStatusMessage;
+  } else if (meta.reason === "gps-permission") {
+    gpsStatusMessage = "GPS permission was denied. Allow location access, then press Resume to retry. Your previously recorded points are preserved.";
+    const note = document.getElementById("gps-note");
+    if (note) note.textContent = gpsStatusMessage;
+  } else if (meta.reason === "gps-start-failed") {
+    gpsStatusMessage = "The browser could not start the GPS watcher. Check location access and press Resume to try again. Your existing route points are preserved.";
+    const note = document.getElementById("gps-note");
+    if (note) note.textContent = gpsStatusMessage;
+  } else if (meta.reason === "gps-jump") {
+    gpsStatusMessage = "An inaccurate GPS jump was ignored to protect your route and distance.";
+    const note = document.getElementById("gps-note");
+    if (note) note.textContent = gpsStatusMessage;
+  } else if (meta.reason === "minimum-movement") {
+    gpsStatusMessage = `${snapshot.points.length} accepted GPS points · Current position is updating; small movements are filtered from the route.`;
+    const note = document.getElementById("gps-note");
+    if (note) note.textContent = gpsStatusMessage;
   }
 }
 function beginTimer() {
@@ -184,19 +284,33 @@ function finishAndSave() {
   };
   openModal({
     title: "Save completed activity",
-    content: `<p>Your ${typeLabel(selectedType).toLowerCase()} has been recorded.</p><div class="metric-grid"><div class="metric-card"><small>Distance</small><strong>${formatDistance(activity.distanceMeters)}</strong></div><div class="metric-card"><small>Duration</small><strong>${formatDuration(activity.durationMs)}</strong></div></div><p style="margin:12px 0 0">Save this GPS track to your activity history?</p>`,
-    confirmText: "Save & create route PNG",
+    content: `<p>Your ${typeLabel(selectedType).toLowerCase()} has been recorded.</p><div class="metric-grid"><div class="metric-card"><small>Distance</small><strong>${formatDistance(activity.distanceMeters)}</strong></div><div class="metric-card"><small>Duration</small><strong>${formatDuration(activity.durationMs)}</strong></div></div><label class="form-field" for="recorded-route-name" style="margin-top:12px"><span>Name this route in your Saved Routes library</span><input class="modal-form-input" id="recorded-route-name" maxlength="60" value="${typeLabel(selectedType)} · ${new Date(activity.finishedAt).toLocaleDateString()}" placeholder="My recorded route"></label><p style="margin:8px 0 0">This saves the completed activity to History and a separate copy of its GPS route to Saved Routes.</p>`,
+    confirmText: "Save to History & Routes",
     cancelText: "Discard",
     onConfirm: (close) => {
-      const data = getUserData();
-      data.activities.unshift(activity);
-      saveUserData(data);
+      const routeName = document
+        .getElementById("recorded-route-name")
+        ?.value.trim();
+      if (!routeName) {
+        showToast("Enter a name for your recorded route.", "warning");
+        return;
+      }
+      try {
+        const result = saveCompletedActivityAndRoute(activity, routeName);
+        if (!result.saved) {
+          showToast("The activity could not be saved. Check your browser storage space and try again.", "error", 6000);
+          return;
+        }
+      } catch (error) {
+        showToast(error.message || "The recorded activity and route could not be saved.", "error", 6000);
+        return;
+      }
       refreshDataLayers();
       close();
       clearRecordedTrack();
       tracker = null;
       showToast(
-        "Activity saved to History. Opening your transparent route PNG…",
+        "Activity saved to History and Saved Routes. Opening your transparent route PNG…",
         "success",
       );
       window.dispatchEvent(new CustomEvent("exerfit:activity-saved"));
@@ -228,9 +342,12 @@ export function startLiveTracking() {
     document.getElementById("activity-type")?.value || selectedType;
   if (!getActiveNavigation()) clearPlannedRoute();
   clearRecordedTrack();
+  gpsStatusMessage = "Waiting for your first GPS location fix…";
   tracker = new GPSTracker({
+    activityType: selectedType,
     onUpdate: onTrackerUpdate,
-    onError: (message) => showToast(message, "error", 5500),
+    onError: (message, severity = "error") =>
+      showToast(message, severity, severity === "warning" ? 4500 : 5500),
     onStatus: setStatus,
   });
   if (!tracker.start()) {
@@ -264,7 +381,9 @@ export function mountActivityPanel(container) {
     showToast("Activity paused.", "info");
   });
   container.querySelector("#activity-resume")?.addEventListener("click", () => {
+    gpsStatusMessage = "Reconnecting to GPS. Your previous route points are preserved.";
     tracker?.resume();
+    updateActivityMetrics(tracker?.getSnapshot() || { points: [], distanceMeters: 0, elapsedMs: 0, currentSpeed: 0, paceMinutes: null });
     showToast("Activity resumed.", "success");
   });
   container
@@ -291,12 +410,14 @@ export function mountActivityPanel(container) {
 }
 
 function openSavedRoutePicker() {
-  const routes = getUserData().routes;
+  const routes = getUserData().routes.filter(
+    (route) => route.routeType !== "recorded",
+  );
   if (!routes.length) {
     openModal({
       title: "No saved routes yet",
       content:
-        "<p>Search for a destination on the map, generate a route, and save it. You can then load it here while recording.</p>",
+        "<p>Search for a destination on the map, generate a planned route, and save it. Recorded tracks are available separately in Saved Routes.</p>",
       showCancel: false,
       confirmText: "Got it",
       onConfirm: (close) => close(),
