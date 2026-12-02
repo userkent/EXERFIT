@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#f4f7f3">
+  <title>Export GPS Route — ExerFit</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700;800&family=Manrope:wght@600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../css/style.css">
+  <link rel="stylesheet" href="../css/theme.css">
+  <link rel="stylesheet" href="../css/route-export.css">
+</head>
+<body class="route-export-page">
+  <main class="route-export-shell">
+    <header class="route-export-header">
+      <div class="route-export-heading">
+        <span class="eyebrow">YOUR ACTIVITY · ROUTE IMAGE</span>
+        <h1>Export your route</h1>
+        <p>Create a transparent PNG of your recorded GPS route.</p>
+      </div>
+      <a class="button button-secondary" href="dashboard.html"><i data-lucide="arrow-left"></i> Back to ExerFit</a>
+    </header>
+
+    <div class="route-export-layout">
+      <section class="route-export-card" aria-labelledby="route-preview-title">
+        <h2 id="route-preview-title">Transparent PNG preview</h2>
+        <div class="route-export-preview-wrap">
+          <canvas id="route-export-canvas" width="1080" height="1920" aria-label="Transparent ExerFit route PNG preview"></canvas>
+        </div>
+        <p class="route-export-caption">The checkerboard pattern is only a preview aid. It is not included in the downloaded PNG.</p>
+      </section>
+
+      <aside class="route-export-card" aria-labelledby="route-details-title">
+        <h2 id="route-details-title">Activity details</h2>
+        <div class="route-export-stats">
+          <div class="route-export-stat"><small>Distance</small><strong id="route-export-distance">—</strong></div>
+          <div class="route-export-stat"><small>Duration</small><strong id="route-export-time">—</strong></div>
+          <div class="route-export-stat" id="route-export-steps-card" hidden><small>Steps</small><strong id="route-export-steps">—</strong></div>
+          <div class="route-export-stat"><small>Recorded route</small><strong id="route-export-points">—</strong></div>
+        </div>
+        <p class="route-export-date" id="route-export-date"></p>
+        <div class="route-export-actions">
+          <button class="button button-primary" id="download-route-png" type="button" disabled><i data-lucide="download"></i> Download transparent PNG</button>
+          <button class="button button-secondary" id="regenerate-route-png" type="button" disabled><i data-lucide="refresh-cw"></i> Regenerate preview</button>
+        </div>
+        <p class="route-export-status" id="route-export-status" role="status" aria-live="polite">Loading your saved activity…</p>
+        <div class="route-export-note">Your PNG contains the supplied ExerFit logo, real GPS route points, distance and duration. No map tiles or photo background are baked into the image.</div>
+      </aside>
+    </div>
+  </main>
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <script type="module" src="../JS/route-export.js"></script>
+</body>
+</html>

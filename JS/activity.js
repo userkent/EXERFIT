@@ -185,7 +185,7 @@ function finishAndSave() {
   openModal({
     title: "Save completed activity",
     content: `<p>Your ${typeLabel(selectedType).toLowerCase()} has been recorded.</p><div class="metric-grid"><div class="metric-card"><small>Distance</small><strong>${formatDistance(activity.distanceMeters)}</strong></div><div class="metric-card"><small>Duration</small><strong>${formatDuration(activity.durationMs)}</strong></div></div><p style="margin:12px 0 0">Save this GPS track to your activity history?</p>`,
-    confirmText: "Save activity",
+    confirmText: "Save & create route PNG",
     cancelText: "Discard",
     onConfirm: (close) => {
       const data = getUserData();
@@ -195,11 +195,14 @@ function finishAndSave() {
       close();
       clearRecordedTrack();
       tracker = null;
-      showToast("Activity saved to History.", "success");
+      showToast(
+        "Activity saved to History. Opening your transparent route PNG…",
+        "success",
+      );
       window.dispatchEvent(new CustomEvent("exerfit:activity-saved"));
-      const container = document.getElementById("panel-content");
-      if (container?.dataset.panel === "activity")
-        mountActivityPanel(container);
+      // The standalone export page reads this saved activity by its ID.
+      // Its separate page/CSS/JS keeps PNG rendering independent from GPS recording.
+      window.location.href = `route-export.html?activity=${encodeURIComponent(activity.id)}`;
     },
     onCancel: () => {
       clearRecordedTrack();
@@ -221,7 +224,8 @@ export function startLiveTracking() {
     showToast("Live GPS tracking is already running.", "info");
     return false;
   }
-  selectedType = document.getElementById("activity-type")?.value || selectedType;
+  selectedType =
+    document.getElementById("activity-type")?.value || selectedType;
   if (!getActiveNavigation()) clearPlannedRoute();
   clearRecordedTrack();
   tracker = new GPSTracker({

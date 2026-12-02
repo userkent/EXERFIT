@@ -140,3 +140,17 @@ The dashboard map and panels include dedicated tablet and mobile layouts. Contro
 - Live location, GPS recording, and live navigation require a secure browser context. Use an HTTPS URL when opening ExerFit on a phone or tablet. A LAN address such as `http://192.168.x.x:3000` is not a secure context in common mobile browsers, so location access may be unavailable. The user must also grant the browser's location permission.
 - Workout reminders are checked while the ExerFit dashboard page is open. The app plays a short in-page alarm and can show a browser notification when notification permission is granted. Browser autoplay rules mean the user should test the alarm once or interact with the page to enable audio. A browser tab cannot guarantee an alarm after the page is closed or suspended by the operating system; use a native device alarm for critical reminders.
 - The public OpenStreetMap search and FOSSGIS routing endpoints are demonstration services. They need an internet connection and may occasionally be unavailable; keep their attribution and use limits in place.
+## Transparent GPS route PNG export
+
+Completed outdoor GPS activities can be exported as a transparent PNG overlay. After confirming **Save & create route PNG** at the end of a GPS recording, ExerFit opens `pages/route-export.html` for that saved activity. The History panel also provides a **Route PNG** link for each saved GPS activity, so an image can be regenerated later.
+
+The export feature is intentionally separated into dedicated files:
+
+- `pages/route-export.html` — export page markup and controls.
+- `css/route-export.css` — isolated export-page styling and checkerboard preview.
+- `JS/route-export.js` — account/activity lookup, preview state, theme-aware logo selection, and download actions.
+- `JS/route-png-renderer.js` — transparent Canvas rendering and PNG download helpers.
+
+The PNG uses a 1080 × 1920 transparent canvas. It draws the exact GPS points stored on the selected activity, a green route line, start/finish markers, the original theme-appropriate logo from `assets/logo/`, distance, and duration. The checkerboard visible in the export page is only a preview background and is not included in the downloaded image. Steps are shown only if a genuine numeric `steps` or `stepCount` value exists on the saved activity; this project's GPS recorder does not calculate a step count by itself.
+
+To regenerate an image, open **History → Route PNG** on an outdoor GPS activity. The export page checks that the activity belongs to the currently signed-in account. Deleting an activity also removes access to its route export because the coordinates are stored with the activity record.
